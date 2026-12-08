@@ -25,12 +25,11 @@ RUN if grep -q '^VERSION_CODENAME=stretch' /etc/os-release 2>/dev/null; then ech
 RUN tar -zcvf cdap-build-sources.tar.gz --exclude='.git*' --exclude='node_modules' --exclude='target' --exclude-vcs \
         --exclude-vcs-ignores app-artifacts cdap eventwriters-extensions metricswriters-extensions security-extensions \
         Dockerfile LICENSE.txt README.md && \
-    apt-get update && apt-get install -y lsb-release gnupg curl && \
+    apt-get update && apt-get install -y --no-install-recommends gnupg curl && \
     mkdir -p /etc/apt/keyrings && \
     curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o /tmp/nodesource.key && gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg /tmp/nodesource.key && rm /tmp/nodesource.key && \
     echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" > /etc/apt/sources.list.d/nodesource.list && \
-    # installation of nodejs expects /bin/bash instead of /bin/sh
-    apt-get update && /bin/bash -c 'apt-get -y install nodejs' && \
+    apt-get update && apt-get install -y --no-install-recommends nodejs && \
 
     mvn install -f cdap -B -V -Ddocker.skip=true -DskipTests -P 'templates,!unit-tests' && \
     mvn install -B -V -Ddocker.skip=true -DskipTests -P 'templates,dist,k8s,!unit-tests' \
@@ -55,7 +54,7 @@ COPY --from=build /cdap/build/cdap/cdap-distributions/src/COPYRIGHT /opt/cdap/LI
 COPY --from=build /cdap/build/cdap-build-sources.tar.gz /opt/cdap/cdap-build-sources.tar.gz
 
 RUN apt-get update && \
-  apt-get install -y --no-install-recommends curl ca-certificates procps libxml2-utils && \
+  apt-get install -y --no-install-recommends curl ca-certificates procps libxml2-utils fontconfig && \
   apt-get upgrade -y && \
   apt-get autoremove -y && \
   rm -rf /var/lib/apt/lists/* && \
