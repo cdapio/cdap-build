@@ -15,7 +15,7 @@
 
 FROM gcr.io/cdapio/cdap-build:latest AS build
 ENV DIR /cdap/build
-ENV MAVEN_OPTS -Xmx2048m -Dhttp.keepAlive=false
+ENV MAVEN_OPTS -Xmx4096m -Dhttp.keepAlive=false
 ENV NODE_OPTIONS --max-old-space-size=8192
 ARG EXTEND_DEFAULT_CONFIGS=false
 ARG CONFIG_FILE_NAME
@@ -25,13 +25,12 @@ RUN if grep -q '^VERSION_CODENAME=stretch' /etc/os-release 2>/dev/null; then ech
 RUN tar -zcvf cdap-build-sources.tar.gz --exclude='.git*' --exclude='node_modules' --exclude='target' --exclude-vcs \
         --exclude-vcs-ignores app-artifacts cdap eventwriters-extensions metricswriters-extensions security-extensions \
         Dockerfile LICENSE.txt README.md && \
-    apt-get update && apt-get install -y lsb-release && \
-    DISTRO="$(lsb_release -s -c)" && \
-    echo "deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_10.x ${DISTRO} main" | tee -a /etc/apt/sources.list.d/nodesource.list && \
-    curl https://deb.nodesource.com/gpgkey/nodesource.gpg.key -o /usr/share/keyrings/nodesource.gpg.key && \
-    apt-key --keyring /usr/share/keyrings/nodesource.gpg add /usr/share/keyrings/nodesource.gpg.key && \
-    # installation of nodejs expects /bin/bash instead of /bin/sh
-    apt-get update && /bin/bash -c 'apt-get -y install nodejs' && \
+    apt-get update && apt-get install -y --no-install-recommends gnupg curl && \
+    mkdir -p /etc/apt/keyrings && \
+    curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o /tmp/nodesource.key && gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg /tmp/nodesource.key && rm /tmp/nodesource.key && \
+    echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" > /etc/apt/sources.list.d/nodesource.list && \
+    apt-get update && apt-get install -y --no-install-recommends nodejs && \
+
     mvn install -f cdap -B -V -Ddocker.skip=true -DskipTests -P 'templates,!unit-tests' && \
     mvn install -B -V -Ddocker.skip=true -DskipTests -P 'templates,dist,k8s,!unit-tests' \
       -Dadditional.artifacts.dir="$DIR/app-artifacts" \
@@ -41,7 +40,12 @@ RUN tar -zcvf cdap-build-sources.tar.gz --exclude='.git*' --exclude='node_module
       -Dextend-default-configs="$EXTEND_DEFAULT_CONFIGS" -Dconfig-path="$DIR/$CONFIG_FILE_NAME" \
       -Dui.build.name=cdap-non-optimized-full-build
 
-FROM openjdk:8-jdk AS run
+FROM eclipse-temurin:11-jdk-jammy@sha256:0ab919c546b23b2da000376778ce947596d1f92d18a32fd69342743bd0e1e431 AS jdk-source
+
+FROM debian:13-slim@sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f AS run
+ENV JAVA_HOME=/opt/java/openjdk
+ENV PATH="${JAVA_HOME}/bin:${PATH}"
+COPY --from=jdk-source /opt/java/openjdk /opt/java/openjdk
 WORKDIR /
 COPY --from=build /cdap/build/cdap/cdap-master/target/stage-packaging/opt/cdap/master /opt/cdap/master
 COPY --from=build /cdap/build/cdap/cdap-ui/target/stage-packaging/opt/cdap/ui /opt/cdap/ui
@@ -50,9 +54,10 @@ COPY --from=build /cdap/build/cdap/cdap-distributions/src/COPYRIGHT /opt/cdap/LI
 COPY --from=build /cdap/build/cdap-build-sources.tar.gz /opt/cdap/cdap-build-sources.tar.gz
 
 RUN apt-get update && \
-  apt-get -y install libxml2-utils && \
+  apt-get install -y --no-install-recommends curl ca-certificates procps libxml2-utils fontconfig && \
   apt-get upgrade -y && \
   apt-get autoremove -y && \
+  rm -rf /var/lib/apt/lists/* && \
   mkdir -p /opt/spark && \
   mkdir -p /opt/hadoop && \
   mkdir -p /opt/cdap/master/ext/jdbc/postgresql && \
